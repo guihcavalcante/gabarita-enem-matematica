@@ -1,0 +1,6 @@
+{
+  "name": "Gabarita ENEM Matemática",
+  "description": "Plataforma unificada de estudo de Matemática para o ENEM conectando habilidades oficiais, TRI, 706 questões reais, pré-cálculo com resoluções manuscritas, simulados cronometrados e caderno de erros sincronizado na nuvem.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,303 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShortId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function userParentExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'targetScore', 'targetCorrect', 'theme',
+          'streakDays', 'lastStudyDate', 'lastModuleId', 'lastMaterial',
+          'lastPdfPage', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'targetScore', 'targetCorrect', 'theme',
+          'streakDays', 'lastStudyDate', 'lastModuleId', 'lastMaterial',
+          'lastPdfPage', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.targetScore is number && data.targetScore >= 450 && data.targetScore <= 1000
+        && data.targetCorrect is number && data.targetCorrect >= 1 && data.targetCorrect <= 45
+        && data.theme in ['light', 'dark']
+        && data.streakDays is number && data.streakDays >= 0 && data.streakDays <= 3650
+        && data.lastStudyDate is string && data.lastStudyDate.size() <= 20
+        && isValidShortId(data.lastModuleId)
+        && data.lastMaterial in ['m1', 'm2', 'm3', 'm4']
+        && data.lastPdfPage is number && data.lastPdfPage >= 1 && data.lastPdfPage <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuestionAttempt(data, userId, attemptId) {
+      return data.keys().hasAll([
+          'uid', 'questionId', 'source', 'moduleId', 'habilidade',
+          'selectedOption', 'correctOption', 'isCorrect', 'tri',
+          'timeSpentSec', 'isDoubt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'questionId', 'source', 'moduleId', 'habilidade',
+          'selectedOption', 'correctOption', 'isCorrect', 'tri',
+          'timeSpentSec', 'isDoubt', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && isValidShortId(data.questionId)
+        && data.questionId == attemptId
+        && data.source in ['m1', 'm2']
+        && isValidShortId(data.moduleId)
+        && data.habilidade is number && data.habilidade >= 0 && data.habilidade <= 30
+        && data.selectedOption in ['A', 'B', 'C', 'D', 'E']
+        && data.correctOption in ['A', 'B', 'C', 'D', 'E']
+        && data.isCorrect is bool
+        && data.tri is number && data.tri >= 0 && data.tri <= 2000
+        && data.timeSpentSec is number && data.timeSpentSec >= 0 && data.timeSpentSec <= 7200
+        && data.isDoubt is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidErrorNotebookEntry(data, userId, entryId) {
+      return data.keys().hasAll([
+          'uid', 'questionId', 'source', 'moduleId', 'pdfPage', 'habilidade',
+          'reason', 'note', 'reviewStage', 'reviewCount', 'nextReviewAt',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'questionId', 'source', 'moduleId', 'pdfPage', 'habilidade',
+          'reason', 'note', 'reviewStage', 'reviewCount', 'nextReviewAt',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && isValidShortId(data.questionId)
+        && data.questionId == entryId
+        && data.source in ['m1', 'm2']
+        && isValidShortId(data.moduleId)
+        && data.pdfPage is number && data.pdfPage >= 1 && data.pdfPage <= 200
+        && data.habilidade is number && data.habilidade >= 0 && data.habilidade <= 30
+        && data.reason in ['desatencao', 'interpretacao', 'lacuna_teorica', 'tempo']
+        && data.note is string && data.note.size() <= 1000
+        && data.reviewStage is number && data.reviewStage >= 0 && data.reviewStage <= 5
+        && data.reviewCount is number && data.reviewCount >= 0 && data.reviewCount <= 500
+        && isValidIsoDate(data.nextReviewAt)
+        && data.status in ['active', 'mastered']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMockExamRun(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'mode', 'totalQuestions', 'correctCount', 'estimatedTri',
+          'coherenceStatus', 'durationSec', 'easyCorrect', 'easyTotal',
+          'mediumCorrect', 'mediumTotal', 'hardCorrect', 'hardTotal',
+          'wrongQuestionIds', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'mode', 'totalQuestions', 'correctCount', 'estimatedTri',
+          'coherenceStatus', 'durationSec', 'easyCorrect', 'easyTotal',
+          'mediumCorrect', 'mediumTotal', 'hardCorrect', 'hardTotal',
+          'wrongQuestionIds', 'createdAt'
+        ])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.mode in ['rapido', 'meio', 'completo']
+        && data.totalQuestions is number && data.totalQuestions >= 1 && data.totalQuestions <= 45
+        && data.correctCount is number && data.correctCount >= 0 && data.correctCount <= 45
+        && data.estimatedTri is number && data.estimatedTri >= 0 && data.estimatedTri <= 1000
+        && data.coherenceStatus in ['alta', 'media', 'atencao']
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 18000
+        && data.easyCorrect is number && data.easyCorrect >= 0 && data.easyCorrect <= 45
+        && data.easyTotal is number && data.easyTotal >= 0 && data.easyTotal <= 45
+        && data.mediumCorrect is number && data.mediumCorrect >= 0 && data.mediumCorrect <= 45
+        && data.mediumTotal is number && data.mediumTotal >= 0 && data.mediumTotal <= 45
+        && data.hardCorrect is number && data.hardCorrect >= 0 && data.hardCorrect <= 45
+        && data.hardTotal is number && data.hardTotal >= 0 && data.hardTotal <= 45
+        && data.wrongQuestionIds is list
+        && data.wrongQuestionIds.size() <= 45
+        && (data.wrongQuestionIds.size() == 0 || data.wrongQuestionIds[0] is string)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCalculusProgress(data, userId, topicId) {
+      return data.keys().hasAll([
+          'uid', 'topicId', 'completed', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'topicId', 'completed', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && isValidShortId(data.topicId)
+        && data.topicId == topicId
+        && data.completed is bool
+        && data.note is string && data.note.size() <= 1500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Match Rules ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['targetScore', 'targetCorrect', 'displayName', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['streakDays', 'lastStudyDate', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['streakDays', 'lastStudyDate', 'lastModuleId', 'lastMaterial', 'lastPdfPage', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['lastModuleId', 'lastMaterial', 'lastPdfPage', 'updatedAt'])
+        );
+      allow delete: if false;
+
+      match /attempts/{attemptId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidShortId(attemptId);
+        allow list: if isOwner(userId) && isValidId(userId) && existing().uid == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidShortId(attemptId)
+          && isValidQuestionAttempt(incoming(), userId, attemptId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userParentExists(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidShortId(attemptId)
+          && isValidQuestionAttempt(incoming(), userId, attemptId)
+          && incoming().uid == existing().uid
+          && incoming().questionId == existing().questionId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'selectedOption', 'isCorrect', 'timeSpentSec', 'isDoubt', 'updatedAt'
+          ])
+          && userParentExists(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidShortId(attemptId);
+      }
+
+      match /errorNotebook/{entryId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidShortId(entryId);
+        allow list: if isOwner(userId) && isValidId(userId) && existing().uid == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidShortId(entryId)
+          && isValidErrorNotebookEntry(incoming(), userId, entryId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userParentExists(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidShortId(entryId)
+          && isValidErrorNotebookEntry(incoming(), userId, entryId)
+          && incoming().uid == existing().uid
+          && incoming().questionId == existing().questionId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (existing().status == 'active' && incoming().diff(existing()).affectedKeys().hasOnly(['reason', 'note', 'updatedAt']))
+            || (existing().status == 'active' && incoming().diff(existing()).affectedKeys().hasOnly(['reviewStage', 'reviewCount', 'nextReviewAt', 'status', 'updatedAt']))
+            || (existing().status == 'mastered' && incoming().status == 'active' && incoming().diff(existing()).affectedKeys().hasOnly(['reviewStage', 'nextReviewAt', 'status', 'updatedAt']))
+          )
+          && userParentExists(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidShortId(entryId);
+      }
+
+      match /mockExams/{examId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(examId);
+        allow list: if isOwner(userId) && isValidId(userId) && existing().uid == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(examId)
+          && isValidMockExamRun(incoming(), userId)
+          && incoming().createdAt == request.time
+          && userParentExists(userId);
+        allow update: if false;
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(examId);
+      }
+
+      match /calculusProgress/{topicId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidShortId(topicId);
+        allow list: if isOwner(userId) && isValidId(userId) && existing().uid == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidShortId(topicId)
+          && isValidCalculusProgress(incoming(), userId, topicId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userParentExists(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidShortId(topicId)
+          && isValidCalculusProgress(incoming(), userId, topicId)
+          && incoming().uid == existing().uid
+          && incoming().topicId == existing().topicId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'note', 'updatedAt'])
+          && userParentExists(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidShortId(topicId);
+      }
+    }
+  }
+}
