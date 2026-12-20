@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  ArrowLeft,
   BookMarked,
   BookOpen,
   Cloud,
@@ -81,9 +82,26 @@ const VIEW_LABELS: Record<AppView, string> = {
   calculo: 'Cálculo Universitário (Opcional)',
 };
 
+const SHORT_VIEW_LABELS: Record<AppView, string> = {
+  painel: 'Painel',
+  trilha: 'Trilha Unificada',
+  estudio: 'Estúdio de PDFs',
+  simulados: 'Simulados',
+  habilidades: '30 Habilidades',
+  caderno: 'Caderno de Erros',
+  calculo: 'Cálculo',
+};
+
+function parseHashView(): AppView {
+  if (typeof window === 'undefined') return 'painel';
+  const raw = window.location.hash.replace(/^#\/?/, '').split('?')[0] as AppView;
+  return raw in VIEW_LABELS ? raw : 'painel';
+}
+
 export default function App() {
   const [state, setState] = useState<LocalStudySnapshot>(() => loadLocalSnapshot());
-  const [activeView, setActiveView] = useState<AppView>('painel');
+  const [activeView, setActiveView] = useState<AppView>(() => parseHashView());
+  const [viewHistory, setViewHistory] = useState<AppView[]>([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
   // Studio navigation params
@@ -94,6 +112,7 @@ export default function App() {
   const [studioQuestionId, setStudioQuestionId] = useState<string | null>(null);
   const [studioPreCalcId, setStudioPreCalcId] = useState<string | null>(null);
   const [studioPdfPageOverride, setStudioPdfPageOverride] = useState<number | null>(null);
+  const [studioNavNonce, setStudioNavNonce] = useState<number>(0);
 
   // Firebase Auth & Sync state
   const [user, setUser] = useState<User | null>(null);
@@ -591,12 +610,73 @@ export default function App() {
     }
   };
 
+  // Sync with browser Back / Forward via URL hash (100% GitHub Pages compatible)
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = parseHashView();
+      setActiveView((current) => {
+        if (current === next) return current;
+        setViewHistory((hist) => {
+          const lastIdx = hist.lastIndexOf(next);
+          return lastIdx >= 0 ? hist.slice(0, lastIdx) : hist;
+        });
+        return next;
+      });
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
   // Navigation helpers
-  const navigateTo = (view: AppView) => {
-    setActiveView(view);
-    setMobileMenuOpen(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  const navigateTo = useCallback(
+    (view: AppView, options?: { resetHistory?: boolean }) => {
+      setMobileMenuOpen(false);
+      setActiveView((prev) => {
+        if (prev === view) return prev;
+        setViewHistory((hist) => {
+          if (options?.resetHistory) return [];
+          const nextHist = [...hist, prev];
+          return nextHist.slice(-12);
+        });
+        return view;
+      });
+      if (typeof window !== 'undefined') {
+        const nextHash = `#${view}`;
+        if (window.location.hash !== nextHash) {
+          window.history.pushState(null, '', nextHash);
+        }
+        window.scrollTo(0, 0);
+      }
+    },
+    [],
+  );
+
+  const previousView: AppView | null = useMemo(() => {
+    if (viewHistory.length > 0) {
+      return viewHistory[viewHistory.length - 1];
+    }
+    if (activeView === 'estudio') return 'trilha';
+    if (activeView !== 'painel') return 'painel';
+    return null;
+  }, [viewHistory, activeView]);
+
+  const handleGoBack = useCallback(() => {
+    if (viewHistory.length > 0) {
+      const target = viewHistory[viewHistory.length - 1];
+      setViewHistory((hist) => hist.slice(0, -1));
+      setActiveView(target);
+      if (typeof window !== 'undefined') {
+        const nextHash = `#${target}`;
+        if (window.location.hash !== nextHash) {
+          window.history.pushState(null, '', nextHash);
+        }
+        window.scrollTo(0, 0);
+      }
+      return;
+    }
+    const fallback: AppView = activeView === 'estudio' ? 'trilha' : 'painel';
+    navigateTo(fallback, { resetHistory: true });
+  }, [viewHistory, activeView, navigateTo]);
 
   const openModuleInStudio = (
     moduleId: string,
@@ -610,6 +690,7 @@ export default function App() {
     setStudioPreCalcId(preCalcId ?? null);
     setStudioQuestionId(questionId ?? null);
     setStudioPdfPageOverride(pdfPageOverride ?? null);
+    setStudioNavNonce((n) => n + 1);
     navigateTo('estudio');
   };
 
@@ -864,7 +945,7 @@ export default function App() {
       <div className="flex-1 flex flex-col min-w-0">
         {/* Compact Contextual Top Bar */}
         <header className="sticky top-0 z-30 h-14 px-4 sm:px-6 lg:px-8 border-b border-[#E4E2DA] dark:border-[#262D3B] bg-[#FAF9F5]/95 dark:bg-[#0E1117]/95 backdrop-blur-xs flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -873,6 +954,22 @@ export default function App() {
             >
               <Menu className="w-5 h-5" />
             </button>
+
+            {previousView && activeView !== 'painel' && (
+              <button
+                type="button"
+                onClick={handleGoBack}
+                aria-label={`Voltar para ${SHORT_VIEW_LABELS[previousView]}`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#17191F] dark:text-[#ECEFF4] bg-white dark:bg-[#161B24] border border-[#E4E2DA] dark:border-[#262D3B] hover:border-[#1D4ED8] dark:hover:border-[#60A5FA] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">
+                  Voltar para {SHORT_VIEW_LABELS[previousView]}
+                </span>
+                <span className="sm:hidden">Voltar</span>
+              </button>
+            )}
+
             <p className="text-sm font-semibold text-[#17191F] dark:text-[#ECEFF4] truncate">
               {VIEW_LABELS[activeView]}
             </p>
@@ -899,6 +996,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => openModuleInStudio(studioModuleId, 'proibido')}
+              title="Abrir Exercícios do Pré-Cálculo lado a lado com Resoluções Manuscritas ocultas"
               className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-[#17191F] dark:text-[#ECEFF4] bg-white dark:bg-[#161B24] border border-[#E4E2DA] dark:border-[#262D3B] hover:border-[#1D4ED8] dark:hover:border-[#60A5FA] rounded-lg transition-colors whitespace-nowrap"
             >
               <BookMarked className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" />
@@ -909,15 +1007,15 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleSignIn}
-                className="lg:hidden px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] dark:bg-[#2563EB] dark:hover:bg-[#3B82F6] rounded-lg transition-colors whitespace-nowrap"
+                className="lg:hidden px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] dark:bg-[#2563EB] dark:hover:bg-[#3B82F6] rounded-lg transition-colors whitespace-nowrap"
               >
-                Sincronizar nuvem
+                Nuvem
               </button>
             )}
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        <main className="flex-1 w-full max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-24 lg:pb-8">
           {activeView === 'painel' && (
             <DashboardView
               profile={state.profile}
@@ -936,8 +1034,15 @@ export default function App() {
                   state.profile.lastPdfPage,
                 )
               }
+              onOpenMaterial={(mat) =>
+                openModuleInStudio(
+                  state.profile.lastModuleId || 'razao-proporcao',
+                  mat === 'm3' || mat === 'm4' ? 'proibido' : mat,
+                )
+              }
               onOpenMockExams={() => navigateTo('simulados')}
               onOpenTrack={() => navigateTo('trilha')}
+              onOpenErrors={() => navigateTo('caderno')}
               onUpdateGoal={handleUpdateGoal}
             />
           )}
@@ -945,6 +1050,7 @@ export default function App() {
           {activeView === 'trilha' && (
             <TrackView
               attempts={state.attempts}
+              recommendedModuleId={mission.moduleId}
               onOpenModuleStudio={(modId, initialTab, preCalcId) =>
                 openModuleInStudio(modId, initialTab, preCalcId)
               }
@@ -958,6 +1064,10 @@ export default function App() {
               initialQuestionId={studioQuestionId}
               initialPreCalcId={studioPreCalcId}
               initialPdfPageOverride={studioPdfPageOverride}
+              navigationNonce={studioNavNonce}
+              backLabel={previousView ? SHORT_VIEW_LABELS[previousView] : 'Trilha Unificada'}
+              onBack={handleGoBack}
+              onOpenTrack={() => navigateTo('trilha')}
               attempts={state.attempts}
               errorNotebook={state.errorNotebook}
               onRecordAttempt={handleRecordAttempt}
@@ -975,6 +1085,7 @@ export default function App() {
               onOpenQuestionInStudio={(q) =>
                 openModuleInStudio(q.moduleId, q.source, undefined, q.id, q.pdfPage)
               }
+              onOpenTrack={() => navigateTo('trilha')}
             />
           )}
 
@@ -993,6 +1104,9 @@ export default function App() {
               onReopenEntry={handleReopenError}
               onDeleteEntry={handleDeleteError}
               onGoToStudio={() => openModuleInStudio(studioModuleId, 'm1')}
+              onOpenQuestionInStudio={(q) =>
+                openModuleInStudio(q.moduleId, q.source, undefined, q.id, q.pdfPage)
+              }
             />
           )}
 
@@ -1003,6 +1117,49 @@ export default function App() {
             />
           )}
         </main>
+
+        {/* Compact 1-tap Mobile Bottom Navigation Bar */}
+        <nav
+          aria-label="Navegação rápida mobile"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-white/95 dark:bg-[#131720]/95 backdrop-blur-xs border-t border-[#E4E2DA] dark:border-[#262D3B] grid grid-cols-5"
+        >
+          {(
+            [
+              { id: 'painel' as AppView, label: 'Painel', icon: <LayoutDashboard className="w-4 h-4" /> },
+              { id: 'trilha' as AppView, label: 'Trilha', icon: <Compass className="w-4 h-4" /> },
+              { id: 'estudio' as AppView, label: 'Estúdio', icon: <FileText className="w-4 h-4" /> },
+              { id: 'simulados' as AppView, label: 'Simulado', icon: <Timer className="w-4 h-4" /> },
+              {
+                id: 'caderno' as AppView,
+                label: 'Erros',
+                icon: <RotateCcw className="w-4 h-4" />,
+                count: metrics.dueReviewsCount > 0 ? metrics.dueReviewsCount : undefined,
+              },
+            ]
+          ).map((item) => {
+            const active = activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateTo(item.id)}
+                className={`relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+                  active
+                    ? 'text-[#1D4ED8] dark:text-[#60A5FA] font-semibold'
+                    : 'text-[#5B606E] dark:text-[#94A0B4]'
+                }`}
+              >
+                {item.icon}
+                <span className="truncate max-w-full px-1">{item.label}</span>
+                {item.count !== undefined && (
+                  <span className="absolute top-1.5 right-3 font-mono text-[10px] font-bold text-[#D97706] dark:text-[#FBBF24] tabular-nums">
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
       {/* Subtle Toast Notification */}
@@ -1010,7 +1167,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 text-xs font-medium bg-[#17191F] dark:bg-[#ECEFF4] text-white dark:text-[#0E1117] rounded-lg shadow-lg"
+          className="fixed bottom-16 lg:bottom-5 right-5 z-50 max-w-sm px-4 py-3 text-xs font-medium bg-[#17191F] dark:bg-[#ECEFF4] text-white dark:text-[#0E1117] rounded-lg shadow-lg"
         >
           {toast}
         </div>

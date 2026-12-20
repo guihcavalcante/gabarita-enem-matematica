@@ -106,7 +106,7 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
         if (cancelled) return;
 
         const baseViewport = pdfPage.getViewport({ scale: 1 });
-        const fitScale = Math.max(0.55, Math.min(2.2, containerWidth / baseViewport.width));
+        const fitScale = Math.max(0.35, Math.min(2.2, containerWidth / baseViewport.width));
         const cssScale = fitScale * zoom;
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const viewport = pdfPage.getViewport({ scale: cssScale * dpr });
@@ -256,12 +256,12 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
       {/* Canvas Viewport */}
       <div
         ref={containerRef}
-        className={`relative flex-1 overflow-auto bg-[#F2F0E8] dark:bg-[#0B0E14] p-3 flex justify-center items-start ${
+        className={`relative flex-1 overflow-auto bg-[#F2F0E8] dark:bg-[#0B0E14] p-3 ${
           compact ? 'min-h-[420px] max-h-[68vh]' : 'min-h-[540px] max-h-[76vh]'
         }`}
       >
         {errorMsg ? (
-          <div className="my-auto max-w-sm text-center space-y-3 p-6 bg-white dark:bg-[#161B24] border border-[#E4E2DA] dark:border-[#262D3B] rounded-xl">
+          <div className="my-auto mx-auto max-w-sm text-center space-y-3 p-6 bg-white dark:bg-[#161B24] border border-[#E4E2DA] dark:border-[#262D3B] rounded-xl">
             <p className="text-sm font-medium text-[#DC2626] dark:text-[#F87171]">{errorMsg}</p>
             <div className="flex items-center justify-center gap-2">
               <button
@@ -284,7 +284,7 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
             </div>
           </div>
         ) : (
-          <div className="relative w-full flex justify-center min-h-[460px]">
+          <div className="relative min-w-full flex min-h-[460px]">
             {loading && (
               <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#FAF9F5]/85 dark:bg-[#0E1117]/85 rounded-md">
                 <div className="text-xs font-medium text-[#5B606E] dark:text-[#94A0B4] tabular-nums">
@@ -293,7 +293,7 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
               </div>
             )}
 
-            <div className="relative inline-block">
+            <div className="relative mx-auto inline-block">
               <canvas
                 ref={canvasRef}
                 data-testid={testId}

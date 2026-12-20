@@ -22,8 +22,10 @@ interface DashboardViewProps {
   mockExams: StoredMockExam[];
   onStartMission: (mission: NextMissionRecommendation) => void;
   onContinueLastPoint: () => void;
+  onOpenMaterial: (material: MaterialKey) => void;
   onOpenMockExams: () => void;
   onOpenTrack: () => void;
+  onOpenErrors: () => void;
   onUpdateGoal: (targetScore: number, targetCorrect: number, displayName: string) => void;
 }
 
@@ -34,8 +36,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   mockExams,
   onStartMission,
   onContinueLastPoint,
+  onOpenMaterial,
   onOpenMockExams,
   onOpenTrack,
+  onOpenErrors,
   onUpdateGoal,
 }) => {
   const [editingGoal, setEditingGoal] = useState(false);
@@ -221,7 +225,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </p>
         </div>
 
-        <div className="bg-white dark:bg-[#161B24] border border-[#E4E2DA] dark:border-[#262D3B] rounded-xl p-5 space-y-1.5">
+        <button
+          type="button"
+          onClick={onOpenErrors}
+          className="text-left bg-white dark:bg-[#161B24] border border-[#E4E2DA] dark:border-[#262D3B] hover:border-[#1D4ED8]/50 dark:hover:border-[#60A5FA]/50 rounded-xl p-5 space-y-1.5 transition-colors"
+        >
           <div className="flex items-center justify-between text-xs text-[#5B606E] dark:text-[#94A0B4]">
             <span>Revisões hoje</span>
             <RotateCcw className="w-4 h-4 text-[#D97706] dark:text-[#FBBF24]" />
@@ -234,9 +242,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {metrics.masteredErrorsCount}{' '}
             {metrics.masteredErrorsCount === 1 ? 'dominado' : 'dominados'}
           </p>
-        </div>
+        </button>
 
-        <div className="bg-white dark:bg-[#161B24] border border-[#E4E2DA] dark:border-[#262D3B] rounded-xl p-5 space-y-1.5">
+        <button
+          type="button"
+          onClick={onOpenMockExams}
+          className="text-left bg-white dark:bg-[#161B24] border border-[#E4E2DA] dark:border-[#262D3B] hover:border-[#1D4ED8]/50 dark:hover:border-[#60A5FA]/50 rounded-xl p-5 space-y-1.5 transition-colors"
+        >
           <div className="flex items-center justify-between text-xs text-[#5B606E] dark:text-[#94A0B4]">
             <span>Melhor TRI em simulado</span>
             <Clock className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
@@ -247,7 +259,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <p className="text-xs text-[#5B606E] dark:text-[#94A0B4] tabular-nums">
             {metrics.mockExamsCount} {metrics.mockExamsCount === 1 ? 'simulado concluído' : 'simulados concluídos'}
           </p>
-        </div>
+        </button>
 
         <div className="bg-white dark:bg-[#161B24] border border-[#E4E2DA] dark:border-[#262D3B] rounded-xl p-5 space-y-1.5">
           <div className="flex items-center justify-between text-xs text-[#5B606E] dark:text-[#94A0B4]">
@@ -307,18 +319,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             })}
           </div>
 
-          <div className="pt-4 border-t border-[#E4E2DA] dark:border-[#262D3B] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-[#5B606E] dark:text-[#94A0B4]">
+          <div className="pt-4 border-t border-[#E4E2DA] dark:border-[#262D3B] grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-[#5B606E] dark:text-[#94A0B4]">
             {(Object.keys(PDF_ASSETS) as MaterialKey[]).map((key) => {
               const item = PDF_ASSETS[key];
               return (
-                <div key={key} className="space-y-0.5">
-                  <p className="font-semibold text-[#17191F] dark:text-[#ECEFF4]">
-                    {item.shortTitle}
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => onOpenMaterial(key)}
+                  className="text-left p-2.5 -mx-1 rounded-lg hover:bg-[#FAF9F5] dark:hover:bg-[#1A202C] transition-colors space-y-0.5 group"
+                >
+                  <p className="font-semibold text-[#17191F] dark:text-[#ECEFF4] group-hover:text-[#1D4ED8] dark:group-hover:text-[#93C5FD] flex items-center justify-between gap-2">
+                    <span className="truncate">{item.shortTitle}</span>
+                    <ArrowRight className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 shrink-0" />
                   </p>
                   <p className="leading-relaxed">
                     {item.totalPages} págs. · {item.roleInMethod}
                   </p>
-                </div>
+                </button>
               );
             })}
           </div>

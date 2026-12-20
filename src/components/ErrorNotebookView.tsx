@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  ExternalLink,
   Eye,
   RotateCcw,
   Trash2,
@@ -11,6 +12,7 @@ import {
   MODULE_BY_ID,
   QUESTION_BY_ID,
   type ErrorReason,
+  type UnifiedQuestion,
 } from '../data/curriculum';
 import type { AnswerOption } from '../data/generatedQuestions';
 import {
@@ -32,6 +34,7 @@ interface ErrorNotebookViewProps {
   onReopenEntry: (entry: StoredErrorEntry) => void;
   onDeleteEntry: (questionId: string) => void;
   onGoToStudio: () => void;
+  onOpenQuestionInStudio: (question: UnifiedQuestion) => void;
 }
 
 const OPTIONS: AnswerOption[] = ['A', 'B', 'C', 'D', 'E'];
@@ -43,6 +46,7 @@ export const ErrorNotebookView: React.FC<ErrorNotebookViewProps> = ({
   onReopenEntry,
   onDeleteEntry,
   onGoToStudio,
+  onOpenQuestionInStudio,
 }) => {
   const todayIso = useMemo(() => formatIsoDate(new Date()), []);
   const [tab, setTab] = useState<'due' | 'active' | 'mastered'>('due');
@@ -84,6 +88,13 @@ export const ErrorNotebookView: React.FC<ErrorNotebookViewProps> = ({
   }, [visibleEntries, selectedId]);
 
   const activeQuestion = activeEntry ? QUESTION_BY_ID.get(activeEntry.questionId) : null;
+
+  // Always sync PDF viewer page whenever active error changes
+  useEffect(() => {
+    if (activeEntry) {
+      setReviewPdfPage(activeEntry.pdfPage);
+    }
+  }, [activeEntry?.questionId, activeEntry?.pdfPage]);
 
   const selectEntry = (entry: StoredErrorEntry) => {
     setSelectedId(entry.questionId);
@@ -209,13 +220,32 @@ export const ErrorNotebookView: React.FC<ErrorNotebookViewProps> = ({
           <p className="text-xs text-[#5B606E] dark:text-[#94A0B4] max-w-md mx-auto leading-relaxed">
             Sempre que errar ou acertar com dúvida no Estúdio ou em um Simulado, envie a questão para cá para agendar a revisão espaçada automática.
           </p>
-          <button
-            type="button"
-            onClick={onGoToStudio}
-            className="px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg whitespace-nowrap"
-          >
-            Ir para o Estúdio de Questões
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            {tab === 'due' && activeEntries.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('active');
+                  setSelectedId(null);
+                }}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg whitespace-nowrap"
+              >
+                Ver {activeEntries.length}{' '}
+                {activeEntries.length === 1 ? 'erro agendado' : 'erros agendados'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onGoToStudio}
+              className={`px-4 py-2 text-xs font-semibold rounded-lg whitespace-nowrap ${
+                tab === 'due' && activeEntries.length > 0
+                  ? 'text-[#17191F] dark:text-[#ECEFF4] border border-[#E4E2DA] dark:border-[#262D3B] hover:bg-[#FAF9F5] dark:hover:bg-[#1E2532]'
+                  : 'text-white bg-[#1D4ED8] hover:bg-[#1E40AF]'
+              }`}
+            >
+              Ir para o Estúdio de Questões
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
@@ -283,6 +313,14 @@ export const ErrorNotebookView: React.FC<ErrorNotebookViewProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenQuestionInStudio(activeQuestion)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#1D4ED8] dark:text-[#93C5FD] rounded-lg border border-[#E4E2DA] dark:border-[#262D3B] hover:bg-[#FAF9F5] dark:hover:bg-[#1E2532] whitespace-nowrap"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Abrir no Estúdio
+                    </button>
                     {activeEntry.status === 'mastered' && (
                       <button
                         type="button"
@@ -463,7 +501,7 @@ export const ErrorNotebookView: React.FC<ErrorNotebookViewProps> = ({
 
               <PdfPageCanvas
                 material={activeEntry.source}
-                page={reviewPdfPage === 1 ? activeEntry.pdfPage : reviewPdfPage}
+                page={reviewPdfPage}
                 onPageChange={setReviewPdfPage}
                 titleOverride={`Questão original · ${activeQuestion.label}`}
                 compact

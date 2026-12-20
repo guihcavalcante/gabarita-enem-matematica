@@ -41,6 +41,7 @@ interface MockExamViewProps {
   ) => void;
   onBatchSendErrors: (questions: UnifiedQuestion[]) => void;
   onOpenQuestionInStudio: (question: UnifiedQuestion) => void;
+  onOpenTrack: () => void;
 }
 
 const OPTIONS: AnswerOption[] = ['A', 'B', 'C', 'D', 'E'];
@@ -51,8 +52,10 @@ export const MockExamView: React.FC<MockExamViewProps> = ({
   onCompleteMockExam,
   onBatchSendErrors,
   onOpenQuestionInStudio,
+  onOpenTrack,
 }) => {
   const [stage, setStage] = useState<'setup' | 'running' | 'report'>('setup');
+  const [confirmCancel, setConfirmCancel] = useState<boolean>(false);
   const [selectedMode, setSelectedMode] = useState<MockExamMode>('rapido');
   const [onlyUnseen, setOnlyUnseen] = useState<boolean>(true);
   const [phaseFilter, setPhaseFilter] = useState<0 | 1 | 2 | 3 | 4>(0);
@@ -120,6 +123,7 @@ export const MockExamView: React.FC<MockExamViewProps> = ({
     setRemainingSec(dur);
     setTotalDurationSec(dur);
     setBatchSent(false);
+    setConfirmCancel(false);
     setStage('running');
   };
 
@@ -177,7 +181,7 @@ export const MockExamView: React.FC<MockExamViewProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <div
               className={`inline-flex items-center gap-1.5 font-mono text-base font-semibold tabular-nums ${
                 lowTime
@@ -188,6 +192,39 @@ export const MockExamView: React.FC<MockExamViewProps> = ({
               <Clock className="w-4 h-4" />
               <span>{formatCountdown(remainingSec)}</span>
             </div>
+
+            {confirmCancel ? (
+              <div className="inline-flex items-center gap-1.5 pl-2 border-l border-[#E4E2DA] dark:border-[#262D3B]">
+                <span className="text-xs text-[#5B606E] dark:text-[#94A0B4]">
+                  Cancelar simulado?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmCancel(false);
+                    setStage('setup');
+                  }}
+                  className="px-2.5 py-1.5 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg whitespace-nowrap"
+                >
+                  Sim, sair
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmCancel(false)}
+                  className="px-2.5 py-1.5 text-xs font-medium text-[#5B606E] dark:text-[#94A0B4] hover:text-[#17191F] dark:hover:text-[#ECEFF4] whitespace-nowrap"
+                >
+                  Continuar
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmCancel(true)}
+                className="px-3 py-2 text-xs font-medium text-[#5B606E] dark:text-[#94A0B4] border border-[#E4E2DA] dark:border-[#262D3B] hover:text-[#DC2626] dark:hover:text-[#F87171] hover:border-[#DC2626]/40 rounded-lg transition-colors whitespace-nowrap"
+              >
+                Sair sem salvar
+              </button>
+            )}
 
             <button
               type="button"
@@ -354,14 +391,23 @@ export const MockExamView: React.FC<MockExamViewProps> = ({
                 {lastReport.coherenceMessage}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setStage('setup')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-[#E4E2DA] dark:border-[#262D3B] rounded-lg hover:bg-[#FAF9F5] dark:hover:bg-[#1E2532] self-start whitespace-nowrap"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Novo simulado
-            </button>
+            <div className="flex flex-wrap items-center gap-2 self-start">
+              <button
+                type="button"
+                onClick={onOpenTrack}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#5B606E] dark:text-[#94A0B4] border border-[#E4E2DA] dark:border-[#262D3B] rounded-lg hover:bg-[#FAF9F5] dark:hover:bg-[#1E2532] whitespace-nowrap"
+              >
+                Voltar para Trilha
+              </button>
+              <button
+                type="button"
+                onClick={() => setStage('setup')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-[#E4E2DA] dark:border-[#262D3B] rounded-lg hover:bg-[#FAF9F5] dark:hover:bg-[#1E2532] whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Novo simulado
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-2 border-t border-[#E4E2DA] dark:border-[#262D3B]">

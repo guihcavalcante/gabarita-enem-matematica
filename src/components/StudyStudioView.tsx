@@ -1,12 +1,18 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
+  ArrowRight,
   BookMarked,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Compass,
   Flag,
+  Layers,
+  LocateFixed,
+  SkipForward,
   XCircle,
 } from 'lucide-react';
 import {
@@ -34,6 +40,10 @@ interface StudyStudioViewProps {
   initialQuestionId?: string | null;
   initialPreCalcId?: string | null;
   initialPdfPageOverride?: number | null;
+  navigationNonce?: number;
+  backLabel?: string;
+  onBack: () => void;
+  onOpenTrack: () => void;
   attempts: Record<string, StoredAttempt>;
   errorNotebook: Record<string, StoredErrorEntry>;
   onRecordAttempt: (
@@ -54,6 +64,10 @@ export const StudyStudioView: React.FC<StudyStudioViewProps> = ({
   initialQuestionId,
   initialPreCalcId,
   initialPdfPageOverride,
+  navigationNonce = 0,
+  backLabel = 'Trilha Unificada',
+  onBack,
+  onOpenTrack,
   attempts,
   errorNotebook,
   onRecordAttempt,
@@ -66,6 +80,7 @@ export const StudyStudioView: React.FC<StudyStudioViewProps> = ({
     initialQuestionId ?? null,
   );
   const [pdfPage, setPdfPage] = useState<number>(initialPdfPageOverride ?? 14);
+  const preserveOverridePageRef = useRef<number | null>(initialPdfPageOverride ?? null);
 
   // Modo Livro Proibido state
   const [preCalcId, setPreCalcId] = useState<string>(
@@ -85,13 +100,11 @@ export const StudyStudioView: React.FC<StudyStudioViewProps> = ({
   const [errorNote, setErrorNote] = useState<string>('');
   const [errorSavedFeedback, setErrorSavedFeedback] = useState<string | null>(null);
 
-  // Sync external navigation props
+  // Sync external navigation props cleanly
   useEffect(() => {
     setMode(initialMode);
     setModuleId(initialModuleId);
-    if (initialQuestionId) {
-      setSelectedQuestionId(initialQuestionId);
-    }
+    setSelectedQuestionId(initialQuestionId ?? null);
     if (initialPreCalcId) {
       setPreCalcId(initialPreCalcId);
       const pc = PRECALC_BY_ID.get(initialPreCalcId);
@@ -100,13 +113,47 @@ export const StudyStudioView: React.FC<StudyStudioViewProps> = ({
         setM4Page(pc.m4StartPage);
         setIsSolutionObscured(true);
       }
+    } else if (initialMode === 'proibido') {
+      const modPreCalc = MODULE_BY_ID.get(initialModuleId)?.preCalcTopicIds[0];
+      if (modPreCalc) {
+        setPreCalcId(modPreCalc);
+        const pc = PRECALC_BY_ID.get(modPreCalc);
+        if (pc) {
+          setM3Page(pc.m3StartPage);
+          setM4Page(pc.m4StartPage);
+          setIsSolutionObscured(true);
+        }
+      }
     }
     if (initialPdfPageOverride) {
+      preserveOverridePageRef.current = initialPdfPageOverride;
       setPdfPage(initialPdfPageOverride);
+    } else {
+      preserveOverridePageRef.current = null;
     }
-  }, [initialMode, initialModuleId, initialQuestionId, initialPreCalcId, initialPdfPageOverride]);
+  }, [
+    initialMode,
+    initialModuleId,
+    initialQuestionId,
+    initialPreCalcId,
+    initialPdfPageOverride,
+    navigationNonce,
+  ]);
 
   const activeModule = MODULE_BY_ID.get(moduleId) ?? UNIFIED_MODULES[0];
+  const nextModule = useMemo(() => {
+    const idx = UNIFIED_MODULES.findIndex((m) => m.id === activeModule.id);
+    return idx >= 0 && idx < UNIFIED_MODULES.length - 1 ? UNIFIED_MODULES[idx + 1] : null;
+  }, [activeModule.id]);
+
+  const m1ModuleCount = useMemo(
+    () => ALL_ENEM_QUESTIONS.filter((q) => q.moduleId === moduleId && q.source === 'm1').length,
+    [moduleId],
+  );
+  const m2ModuleCount = useMemo(
+    () => ALL_ENEM_QUESTIONS.filter((q) => q.moduleId === moduleId && q.source === 'm2').length,
+    [moduleId],
+  );
 
   const moduleQuestions = useMemo(() => {
     if (mode === 'proibido') return [];
@@ -126,17 +173,60 @@ export const StudyStudioView: React.FC<StudyStudioViewProps> = ({
     ? moduleQuestions.findIndex((q) => q.id === currentQuestion.id)
     : -1;
 
-  // Keep PDF page synced when switching question in M1/M2
+  const firstPendingQuestion = useMemo(
+    () => moduleQuestions.find((q) => !attempts[q.id]) ?? null,
+    [moduleQuestions, attempts],
+  );
+
+  const solvedInBlockCount = useMemo(
+    () => moduleQuestions.filter((q) => Boolean(attempts[q.id])).length,
+    [moduleQuestions, attempts],
+  );
+
+  // Keep PDF page synced when switching question in M1/M2 (respecting explicit page override like Ficha no PDF)
   useEffect(() => {
     if (mode !== 'proibido' && currentQuestion) {
-      setPdfPage(currentQuestion.pdfPage);
+      if (preserveOverridePageRef.current !== null) {
+        const overridePage = preserveOverridePageRef.current;
+        preserveOverridePageRef.current = null;
+        setPdfPage(overridePage);
+        onPointerChange(moduleId, mode, overridePage);
+      } else {
+        setPdfPage(currentQuestion.pdfPage);
+        onPointerChange(moduleId, mode, currentQuestion.pdfPage);
+      }
       setElapsedSec(0);
       setIsDoubt(false);
       setShowErrorForm(false);
       setErrorSavedFeedback(null);
-      onPointerChange(moduleId, mode, currentQuestion.pdfPage);
     }
   }, [currentQuestion?.id, mode, moduleId]);
+
+  // Keyboard shortcuts: Left / Right arrows move between questions when not typing
+  useEffect(() => {
+    if (mode === 'proibido' || moduleQuestions.length <= 1) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowRight' && currentIndex >= 0 && currentIndex < moduleQuestions.length - 1) {
+        e.preventDefault();
+        setSelectedQuestionId(moduleQuestions[currentIndex + 1].id);
+      } else if (e.key === 'ArrowLeft' && currentIndex > 0) {
+        e.preventDefault();
+        setSelectedQuestionId(moduleQuestions[currentIndex - 1].id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mode, moduleQuestions, currentIndex]);
 
   // Keep M3/M4 pages synced when switching Pré-Cálculo topic
   const activePreCalc = PRECALC_BY_ID.get(preCalcId) ?? PRECALC_TOPICS[0];
@@ -197,11 +287,57 @@ export const StudyStudioView: React.FC<StudyStudioViewProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      {/* Contextual Breadcrumb & PDF Sync Strip */}
+      <nav
+        aria-label="Localização atual no Estúdio"
+        className="flex flex-wrap items-center justify-between gap-2 text-xs"
+      >
+        <div className="flex flex-wrap items-center gap-1.5 text-[#5B606E] dark:text-[#94A0B4]">
+          <button
+            type="button"
+            onClick={onOpenTrack}
+            className="inline-flex items-center gap-1 font-semibold text-[#1D4ED8] dark:text-[#93C5FD] hover:underline underline-offset-4 whitespace-nowrap"
+          >
+            <Compass className="w-3.5 h-3.5" />
+            Trilha Unificada
+          </button>
+          <span aria-hidden="true">/</span>
+          <span className="font-medium text-[#17191F] dark:text-[#ECEFF4]">
+            {String(activeModule.order).padStart(2, '0')}. {activeModule.title}
+          </span>
+          <span className="hidden sm:inline" aria-hidden="true">·</span>
+          <span className="hidden sm:inline">{activeModule.phaseName}</span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {backLabel !== 'Trilha Unificada' && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1 text-[#5B606E] dark:text-[#94A0B4] hover:text-[#17191F] dark:hover:text-[#ECEFF4] hover:underline underline-offset-4 whitespace-nowrap"
+            >
+              <ArrowLeft className="w-3 h-3" />
+              {backLabel}
+            </button>
+          )}
+          {mode !== 'proibido' && currentQuestion && pdfPage !== currentQuestion.pdfPage && (
+            <button
+              type="button"
+              onClick={() => setPdfPage(currentQuestion.pdfPage)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-[#1D4ED8] dark:text-[#93C5FD] bg-[#1D4ED8]/8 dark:bg-[#60A5FA]/12 border border-[#1D4ED8]/25 dark:border-[#60A5FA]/25 rounded-lg hover:bg-[#1D4ED8]/14 transition-colors whitespace-nowrap"
+            >
+              <LocateFixed className="w-3.5 h-3.5" />
+              Voltar para p. {currentQuestion.pdfPage} ({currentQuestion.label})
+            </button>
+          )}
+        </div>
+      </nav>
+
       {/* Studio Top Controls */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-[#161B24] border border-[#E4E2DA] dark:border-[#262D3B] rounded-xl p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex flex-col">
+        <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto min-w-0">
+          <div className="flex flex-col w-full sm:w-auto min-w-0">
             <label htmlFor="studio-module-select" className="text-[11px] font-medium text-[#5B606E] dark:text-[#94A0B4]">
               Módulo da Trilha
             </label>
@@ -217,7 +353,7 @@ export const StudyStudioView: React.FC<StudyStudioViewProps> = ({
                   handleSelectPreCalc(nextMod.preCalcTopicIds[0]);
                 }
               }}
-              className="mt-0.5 text-sm font-semibold text-[#17191F] dark:text-[#ECEFF4] bg-[#FAF9F5] dark:bg-[#0E1117] border border-[#E4E2DA] dark:border-[#262D3B] rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/40"
+              className="mt-0.5 w-full max-w-full text-sm font-semibold text-[#17191F] dark:text-[#ECEFF4] bg-[#FAF9F5] dark:bg-[#0E1117] border border-[#E4E2DA] dark:border-[#262D3B] rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/40"
             >
               {UNIFIED_MODULES.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -248,7 +384,7 @@ export const StudyStudioView: React.FC<StudyStudioViewProps> = ({
                 : 'text-[#5B606E] dark:text-[#94A0B4] hover:text-[#17191F] dark:hover:text-[#ECEFF4]'
             }`}
           >
-            Material 1 · TRI
+            Material 1 · TRI ({m1ModuleCount})
           </button>
           <button
             type="button"
@@ -264,7 +400,7 @@ export const StudyStudioView: React.FC<StudyStudioViewProps> = ({
                 : 'text-[#5B606E] dark:text-[#94A0B4] hover:text-[#17191F] dark:hover:text-[#ECEFF4]'
             }`}
           >
-            Material 2 · 611 Questões
+            Material 2 · Volume ({m2ModuleCount})
           </button>
           <button
             type="button"
@@ -281,7 +417,7 @@ export const StudyStudioView: React.FC<StudyStudioViewProps> = ({
                 : 'text-[#5B606E] dark:text-[#94A0B4] hover:text-[#17191F] dark:hover:text-[#ECEFF4]'
             }`}
           >
-            Modo Livro Proibido (M3 + M4)
+            Livro Proibido (M3 + M4)
           </button>
         </div>
       </div>
@@ -601,29 +737,105 @@ export const StudyStudioView: React.FC<StudyStudioViewProps> = ({
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
+
+                {/* Next-step flow at the end of a block or when all solved */}
+                {(currentIndex === moduleQuestions.length - 1 ||
+                  solvedInBlockCount === moduleQuestions.length) && (
+                  <div className="pt-3 border-t border-[#E4E2DA] dark:border-[#262D3B] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    {mode === 'm1' && m2ModuleCount > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMode('m2');
+                          setSelectedQuestionId(null);
+                        }}
+                        className="inline-flex items-center gap-1.5 font-semibold text-[#1D4ED8] dark:text-[#93C5FD] hover:underline underline-offset-4 whitespace-nowrap"
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        Ir para Material 2 ({m2ModuleCount} questões)
+                      </button>
+                    ) : nextModule ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModuleId(nextModule.id);
+                          setMode(
+                            ALL_ENEM_QUESTIONS.some(
+                              (q) => q.moduleId === nextModule.id && q.source === 'm1',
+                            )
+                              ? 'm1'
+                              : 'm2',
+                          );
+                          setSelectedQuestionId(null);
+                        }}
+                        className="inline-flex items-center gap-1.5 font-semibold text-[#1D4ED8] dark:text-[#93C5FD] hover:underline underline-offset-4 whitespace-nowrap"
+                      >
+                        Próximo módulo: {nextModule.title}
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      onClick={onOpenTrack}
+                      className="text-[#5B606E] dark:text-[#94A0B4] hover:text-[#17191F] dark:hover:text-[#ECEFF4] hover:underline underline-offset-4 whitespace-nowrap"
+                    >
+                      Voltar para Trilha
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
-              <div className="bg-white dark:bg-[#161B24] border border-[#E4E2DA] dark:border-[#262D3B] rounded-xl p-6 text-center space-y-2">
-                <p className="text-sm font-medium text-[#17191F] dark:text-[#ECEFF4]">
-                  Sem questões do Material 1 vinculadas diretamente a este capítulo
+              <div className="bg-white dark:bg-[#161B24] border border-[#E4E2DA] dark:border-[#262D3B] rounded-xl p-6 text-center space-y-3">
+                <p className="text-sm font-semibold text-[#17191F] dark:text-[#ECEFF4]">
+                  Este módulo não possui questões extras no Material 1
                 </p>
-                <p className="text-xs text-[#5B606E] dark:text-[#94A0B4]">
-                  Use o Material 2 (611 Questões) acima para praticar todas as questões oficiais deste tema.
+                <p className="text-xs text-[#5B606E] dark:text-[#94A0B4] leading-relaxed">
+                  Todas as {m2ModuleCount} questões oficiais deste assunto estão prontas na bateria do Material 2.
                 </p>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('m2');
+                      setSelectedQuestionId(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg whitespace-nowrap"
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    Abrir Material 2 ({m2ModuleCount} questões)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenTrack}
+                    className="px-3.5 py-2 text-xs font-medium text-[#5B606E] dark:text-[#94A0B4] border border-[#E4E2DA] dark:border-[#262D3B] rounded-lg hover:bg-[#FAF9F5] dark:hover:bg-[#1E2532] whitespace-nowrap"
+                  >
+                    Voltar para Trilha
+                  </button>
+                </div>
               </div>
             )}
 
             {/* Compact Question Matrix */}
             {moduleQuestions.length > 0 && (
               <div className="bg-white dark:bg-[#161B24] border border-[#E4E2DA] dark:border-[#262D3B] rounded-xl p-4 space-y-3">
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-[#17191F] dark:text-[#ECEFF4]">
-                    Mapa de questões do bloco
+                    Mapa de questões ·{' '}
+                    <span className="font-mono font-normal text-[#5B606E] dark:text-[#94A0B4] tabular-nums">
+                      {solvedInBlockCount}/{moduleQuestions.length}
+                    </span>
                   </span>
-                  <span className="font-mono text-[#5B606E] dark:text-[#94A0B4] tabular-nums">
-                    {moduleQuestions.filter((q) => Boolean(attempts[q.id])).length}/
-                    {moduleQuestions.length}
-                  </span>
+                  {firstPendingQuestion && firstPendingQuestion.id !== currentQuestion?.id && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedQuestionId(firstPendingQuestion.id)}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1D4ED8] dark:text-[#93C5FD] hover:underline underline-offset-4 whitespace-nowrap"
+                    >
+                      <SkipForward className="w-3 h-3" />
+                      Próxima pendente
+                    </button>
+                  )}
                 </div>
                 <div className="grid grid-cols-6 sm:grid-cols-8 xl:grid-cols-6 gap-1.5 max-h-52 overflow-y-auto pr-1">
                   {moduleQuestions.map((q, idx) => {
