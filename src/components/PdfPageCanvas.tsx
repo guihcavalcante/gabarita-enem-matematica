@@ -13,25 +13,30 @@ import {
 } from 'lucide-react';
 import { PDF_ASSETS, type MaterialKey } from '../data/curriculum';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  typeof window !== 'undefined'
+    ? new URL(pdfWorkerUrl, window.location.href).href
+    : pdfWorkerUrl;
 
 // Cache loaded PDFDocumentProxy instances so page jumps stay instantaneous
 const pdfDocCache = new Map<string, Promise<pdfjsLib.PDFDocumentProxy>>();
 
 function loadPdfDocument(url: string): Promise<pdfjsLib.PDFDocumentProxy> {
-  const existing = pdfDocCache.get(url);
+  const resolvedUrl =
+    typeof window !== 'undefined' ? new URL(url, window.location.href).href : url;
+  const existing = pdfDocCache.get(resolvedUrl);
   if (existing) return existing;
   const loadingTask = pdfjsLib.getDocument({
-    url,
+    url: resolvedUrl,
     disableAutoFetch: true,
     disableStream: false,
     rangeChunkSize: 262144,
   });
   const promise = loadingTask.promise.catch((err) => {
-    pdfDocCache.delete(url);
+    pdfDocCache.delete(resolvedUrl);
     throw err;
   });
-  pdfDocCache.set(url, promise);
+  pdfDocCache.set(resolvedUrl, promise);
   return promise;
 }
 

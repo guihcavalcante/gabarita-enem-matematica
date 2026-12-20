@@ -21,13 +21,23 @@ export interface PdfAssetInfo {
   roleInMethod: string;
 }
 
+const PUBLIC_BASE =
+  ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './').replace(
+    /\/?$/,
+    '/',
+  );
+
+function resolvePublicAsset(relativePath: string): string {
+  return `${PUBLIC_BASE}${relativePath.replace(/^\/+/, '')}`;
+}
+
 export const PDF_ASSETS: Record<MaterialKey, PdfAssetInfo> = {
   m1: {
     key: 'm1',
     shortTitle: 'Material 1 · Habilidades & TRI',
     fullTitle: 'Dominando a Matemática do ENEM por Habilidades',
     author: 'Maria Eduarda Brandão',
-    url: '/assets/aistudio/MATEMATICA__1__4c90b21b.pdf',
+    url: resolvePublicAsset('assets/aistudio/MATEMATICA__1__4c90b21b.pdf'),
     totalPages: 53,
     roleInMethod: 'Entender as 30 Habilidades (C1–C7) e treinar 95 questões com nota TRI oficial.',
   },
@@ -36,7 +46,7 @@ export const PDF_ASSETS: Record<MaterialKey, PdfAssetInfo> = {
     shortTitle: 'Material 2 · 611 Questões por Assunto',
     fullTitle: 'Módulo de Matemática — ENEM por Assunto (2009–2019)',
     author: 'Prof. Jorge Júnior',
-    url: '/assets/aistudio/Mo_dulo_Matema_tica_-_2019_18a56f3a.pdf',
+    url: resolvePublicAsset('assets/aistudio/Mo_dulo_Matema_tica_-_2019_18a56f3a.pdf'),
     totalPages: 161,
     roleInMethod: 'Consolidar cada tema em volume com 611 questões reais e gabarito oficial.',
   },
@@ -45,7 +55,7 @@ export const PDF_ASSETS: Record<MaterialKey, PdfAssetInfo> = {
     shortTitle: 'Material 3 · Base Pré-Cálculo (Exercícios)',
     fullTitle: 'Dominando o Cálculo — Apostila de Exercícios',
     author: 'Tem Ciência · Prof. Daniel Nunes',
-    url: '/assets/aistudio/Todos_os_exerc_cios_copy_c1730cb4.pdf',
+    url: resolvePublicAsset('assets/aistudio/Todos_os_exerc_cios_copy_c1730cb4.pdf'),
     totalPages: 126,
     roleInMethod: 'Fortalecer lacunas de álgebra, funções, trigonometria e geometria analítica (e Cálculo opcional).',
   },
@@ -54,7 +64,7 @@ export const PDF_ASSETS: Record<MaterialKey, PdfAssetInfo> = {
     shortTitle: 'Material 4 · Resoluções Manuscritas (Vol. 01)',
     fullTitle: 'Dominando o Cálculo — Livro das Respostas (Vol. 01 · Pré-Cálculo)',
     author: 'Tem Ciência · Prof. Daniel Nunes',
-    url: '/assets/aistudio/01_-_Livro_respostas_copy_acc48eef.pdf',
+    url: resolvePublicAsset('assets/aistudio/01_-_Livro_respostas_copy_acc48eef.pdf'),
     totalPages: 330,
     roleInMethod: 'Conferir resoluções manuscritas passo a passo da Parte I no Modo Livro Proibido.',
   },

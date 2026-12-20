@@ -254,7 +254,11 @@ export default function App() {
       await signInWithGoogle();
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      if (!msg.includes('popup-closed-by-user')) {
+      if (msg.includes('unauthorized-domain')) {
+        showToast(
+          'Adicione seu domínio github.io em Firebase Console → Authentication → Settings → Authorized domains para ativar o login na nuvem.',
+        );
+      } else if (!msg.includes('popup-closed-by-user')) {
         showToast('Não foi possível abrir o login Google. Verifique se popups estão permitidos.');
       }
     }
